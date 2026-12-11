@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Clone upstream bb at a desktop-v* tag, apply the Intel patch, build the
-# x86_64 desktop app, and verify every darwin native addon is x86_64.
+# Clone upstream bb at a desktop-v* tag, apply the Intel x64 patch plus the
+# local ACP rate-limit backport, build the x86_64 desktop app, and verify every
+# darwin native addon is x86_64.
 #
 # Usage: scripts/build-x64.sh <desktop-vX.Y.Z>
 # Output: <work>/bb/apps/desktop/release/{bb-*-x64.dmg,bb-*-x64.zip}
@@ -8,8 +9,22 @@ set -euo pipefail
 
 TAG="${1:?usage: build-x64.sh <desktop-vX.Y.Z>}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PATCH_FILE="$REPO_ROOT/bb-intel-local.patch"
-[ -f "$PATCH_FILE" ] || { echo "missing $PATCH_FILE"; exit 1; }
+INTEL_PATCH_FILE="$REPO_ROOT/bb-intel-local.patch"
+ACP_RATE_LIMIT_PATCH_FILE="$REPO_ROOT/bb-acp-rate-limit.patch"
+[ -f "$INTEL_PATCH_FILE" ] || { echo "missing $INTEL_PATCH_FILE"; exit 1; }
+[ -f "$ACP_RATE_LIMIT_PATCH_FILE" ] || { echo "missing $ACP_RATE_LIMIT_PATCH_FILE"; exit 1; }
+
+apply_patch_unless_upstreamed() {
+  local patch_file="$1"
+  local label="$2"
+  if git apply --reverse --check "$patch_file" >/dev/null 2>&1; then
+    echo "$label already present upstream; skipping"
+    return
+  fi
+  echo "Applying $label"
+  git apply --check "$patch_file"
+  git apply "$patch_file"
+}
 
 WORK="${BB_INTEL_WORKDIR:-$(mktemp -d /tmp/bb-intel-XXXX)}"
 mkdir -p "$WORK"
@@ -20,17 +35,23 @@ git clone --depth 1 --branch "$TAG" https://github.com/get-bb/bb bb
 cd bb
 echo "::endgroup::"
 
-echo "::group::Apply bb-intel-local.patch"
-git apply --check "$PATCH_FILE"
-git apply "$PATCH_FILE"
+echo "::group::Apply local patches"
+apply_patch_unless_upstreamed "$INTEL_PATCH_FILE" "bb-intel-local.patch"
+apply_patch_unless_upstreamed "$ACP_RATE_LIMIT_PATCH_FILE" "bb-acp-rate-limit.patch"
 git status --short
 echo "::endgroup::"
 
 echo "::group::pnpm install"
-corepack enable
+# Corepack support for pnpm 12 depends on the Corepack version and cache state.
+# Install the upstream-pinned version into this throwaway workdir instead,
+# matching upstream CI's npm-install fallback without mutating the runner globally.
+PNPM_VERSION="$(node -e 'const pm=require("./package.json").packageManager; if (!pm || !pm.startsWith("pnpm@")) process.exit(1); console.log(pm.slice("pnpm@".length).split("+")[0])')"
+echo "Installing pinned pnpm $PNPM_VERSION"
+npm install --global --prefix "$WORK/pnpm-cli" "pnpm@$PNPM_VERSION"
+export PATH="$WORK/pnpm-cli/bin:$PATH"
 pnpm --version
 node --version
-pnpm install
+pnpm install --frozen-lockfile --prefer-offline
 echo "::endgroup::"
 
 echo "::group::Build x64 desktop app ($TAG)"

@@ -12,8 +12,10 @@ arch-agnostic, so a small patch is enough.
 
 1. resolves the latest stable `desktop-v*` upstream release (or a tag given via
    workflow_dispatch);
-2. clones upstream at that tag, applies `bb-intel-local.patch`;
-3. `pnpm install` → `pnpm --filter @bb/desktop dist:x64`;
+2. clones upstream at that tag, applies `bb-intel-local.patch` (Intel x64 +
+   auto-update disable) and `bb-acp-rate-limit.patch` (local backport of
+   upstream PR [get-bb/bb#8878](https://github.com/get-bb/bb/pull/8878));
+3. `pnpm install` → `pnpm run dist:x64` in `apps/desktop`;
 4. verifies the Electron executable and every darwin native addon
    (`better-sqlite3`, `node-pty`, `@parcel/watcher`, `fs-native-extensions`)
    is Mach-O x86_64, and loads better-sqlite3/node-pty under packaged Electron;
@@ -23,6 +25,12 @@ arch-agnostic, so a small patch is enough.
 
 Cron runs twice a day; a build happens only when a new `desktop-v*` tag appears
 and no `x64-<tag>` release exists yet.
+
+The two patches are intentionally separate: the Intel patch is required to
+produce the x64 artifact, while the ACP rate-limit patch is a temporary local
+backport until upstream merges it. The build script skips either patch when
+its exact contents are already present upstream; otherwise a patch application
+failure means the patch needs a rebase for the new upstream tag.
 
 ## Install
 
@@ -55,5 +63,6 @@ Actions → "Build bb desktop for Intel Mac" → Run workflow → optional `tag`
 # artifacts: $BB_INTEL_WORKDIR/bb/apps/desktop/release/ (or /tmp/bb-intel-*)
 ```
 
-Requires Node ≥22.19 and corepack (pnpm 9.15 is pinned by upstream's
-packageManager field).
+Requires Node ≥22.19. The script reads upstream's `packageManager` field and
+installs that exact pnpm version into the throwaway build workdir instead of
+relying on corepack (pnpm 12 support varies by corepack version/cache state).
