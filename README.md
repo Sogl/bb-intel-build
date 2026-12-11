@@ -32,6 +32,26 @@ backport until upstream merges it. The build script skips either patch when
 its exact contents are already present upstream; otherwise a patch application
 failure means the patch needs a rebase for the new upstream tag.
 
+### About the ACP rate-limit backport (PR #8878)
+
+`bb-acp-rate-limit.patch` is a verbatim backport of
+[get-bb/bb#8878](https://github.com/get-bb/bb/pull/8878). The PR was closed
+automatically by upstream's bot — not for code reasons, but because external
+PRs need contributor approval: post the PR link in their Discord
+`#contributors` channel with a short explanation to reanimate it.
+
+Scope notes (hard-won, keep the patch narrow):
+
+- the patch only classifies Devin's wire error `cognition.ai/errorKind:
+  resource_exhausted` as bb `errorInfo.category: "rate-limit"`;
+- an earlier wider variant also synthesized a `cognition.ai/rate_limits`
+  update — that was a mistake: Devin never sends such a frame, don't
+  resurrect it;
+- classification alone does not arm bb's retry: that needs a blocked
+  `ProviderRateLimitState` with `resetsAtMs`, which Devin frames don't carry.
+  The patch is still useful on its own: the error surfaces as a rate-limit
+  instead of a generic provider failure.
+
 ## Install
 
 Download `bb-*-x64.dmg` (or the `.zip`) from Releases, copy `bb.app` to
